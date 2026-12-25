@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>忆隅 · 场景描述协议 v1 原型</title>
+<style>
+:root{--main:#EFAE6E;--acc:#E97B6A;--wall:#F8EDDD;--ink:#3B3550}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;color:var(--ink);-webkit-tap-highlight-color:transparent}
+#bg1,#bg2,#bgN{position:fixed;inset:0}
+#bg2{opacity:0;transition:opacity .8s}
+#bgN{opacity:0;background:radial-gradient(120% 90% at 50% 40%,#2B2F5A 0%,#171A36 60%,#0E1024 100%)}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#top{position:fixed;left:0;right:0;top:0;padding:10px 0 0;display:flex;flex-direction:column;align-items:center;gap:7px;pointer-events:none}
+#top>*{pointer-events:auto}
+.title{font-weight:700;font-size:15px;letter-spacing:.04em;background:#fffc;padding:5px 14px;border-radius:999px;box-shadow:0 4px 14px #0001}
+#fps{font-size:10.5px;color:rgba(59,53,80,.78);background:#fffc;padding:2px 9px;border-radius:999px;margin-top:-3px}
+.btns{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:0 8px}
+button{border:0;border-radius:999px;padding:8px 13px;font:600 13px/1 inherit;color:var(--ink);background:#fffd;box-shadow:0 2px 0 #0002,0 6px 14px #0001;cursor:pointer;transition:transform .12s,background .3s}
+button:active{transform:scale(.94)}
+button.on{background:var(--main)}
+#repHead{align-self:flex-start;margin-left:10px;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:#fffc;box-shadow:0 3px 10px #0001;cursor:pointer}
+#repHead.warn{background:#FFE9B8}
+#repList{display:none;align-self:flex-start;margin:0 10px;max-width:min(94vw,460px);max-height:36vh;overflow:auto;padding:7px 12px;border-radius:14px;background:rgba(255,255,255,.93);box-shadow:0 8px 22px #0002;font-size:12px;line-height:1.65}
+#status{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:min(94vw,560px);background:rgba(255,255,255,.93);border-radius:22px;padding:10px 14px;box-shadow:0 10px 28px #0002;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;align-items:center;gap:8px;min-height:24px;font-size:13px}
+.tag{flex:none;font-weight:700;font-size:12px;padding:3px 9px;border-radius:999px;background:var(--main);color:#fff}
+.chip{display:inline-block;padding:3px 9px;margin:0 4px 3px 0;border-radius:10px;background:var(--wall);font-size:12.5px;box-shadow:inset 0 0 0 1.5px #0001}
+.bar{flex:1;height:10px;border-radius:999px;background:#0001;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:999px;background:var(--acc);transition:width .8s cubic-bezier(.3,1.4,.5,1)}
+#bubble{position:fixed;left:0;top:0;padding:8px 13px;border-radius:16px;background:#fff;box-shadow:0 6px 18px #0002;font-size:13.5px;font-weight:600;opacity:0;transition:opacity .35s;pointer-events:none;white-space:nowrap}
+#bubble:after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:12px;background:#fff;transform:translateX(-50%) rotate(45deg);border-radius:2px}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);padding:7px 14px;border-radius:999px;background:var(--ink);color:#fff;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#fail{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-weight:600;background:#fff}
+</style>
+</head>
+<body>
+<div id="bg1"></div><div id="bg2"></div><div id="bgN"></div>
+<canvas id="c"></canvas>
+<div id="top">
+  <div class="title">忆隅 · 场景描述协议 v1 原型</div>
+  <div id="fps">加载中…</div>
+  <div class="btns">
+    <button data-scene="0">① 学习记忆</button><button data-scene="1">② 任务执行</button><button data-scene="2">③ 深夜闲聊</button>
+    <button id="btnNight">昼 / 夜</button><button id="btnDiff">微调 diff</button><button id="btnBad">异常降级</button>
+  </div>
+  <div id="repHead"></div><div id="repList"></div>
+</div>
+<div id="bubble"></div>
+<div id="toast"></div>
+<div id="status">
+  <div class="row"><span class="tag">记住了</span><span id="stMem"></span></div>
+  <div class="row"><span class="tag">任务</span><span id="stTask"></span><span class="bar"><i id="stBar"></i></span></div>
+</div>
+
+<script id="core">
+/* ===== 忆隅 · 场景描述协议 v1 协议核心：不依赖 three.js 与 DOM，可在 Node 中直接运行（见 protocol/validate.mjs） =====
+   坐标系：立方体房间为 1×1×1 房间单位（1 ru = 3 m），原点在后左下角，u 向右、v 向上、w 朝向观察者。 */
+const YIYU = (() => {
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const cut = (s, n) => { const a = [...String(s ?? '')]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join(''); };
+  const hex2rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const rgb2hex = (r, g, b) => '#' + [r, g, b].map(v => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+  const rgb2hsl = (r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn; if (!d) return [0, 0, l]; const s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn), h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, s, l]; };
+  const hsl2rgb = (h, s, l) => { h = ((h % 360) + 360) % 360 / 360; const f = (p, q, t) => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; }; if (!s) return [l, l, l]; const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q; return [f(p, q, h + 1 / 3), f(p, q, h), f(p, q, h - 1 / 3)]; };
+
+  /* ---- 槽位表：锚点(u,w)、朝向 face（家具本地 +z 指向房间内）、容量、接受的资产 ---- */
+  const SLOTS = {
+    'floor.back_left':   { u: .25, w: .15, face: 0,            cap: 1, accept: ['pouf'] },
+    'floor.back_right':  { u: .76, w: .10, face: 0,            cap: 1, accept: ['desk', 'bookshelf'] },
+    'floor.mid_left':    { u: .06, w: .50, face: Math.PI / 2,  cap: 1, accept: ['bookshelf', 'desk'] },
+    'floor.mid_right':   { u: .85, w: .54, face: -Math.PI / 2, cap: 1, accept: ['bed', 'pouf'] },
+    'floor.front_left':  { u: .20, w: .84, face: Math.PI,      cap: 1, accept: ['pouf'] },
+    'floor.front_right': { u: .80, w: .90, face: 0,            cap: 1, accept: ['storage_box'] },
+    'floor.center':      { u: .50, w: .54, face: 0,            cap: 1, accept: ['rug'] },
+    'wall.back.frames':  { cap: 6, accept: ['photo_frame'] },
+    'wall.left.board':   { cap: 1, accept: ['progress_board'] },
+    'surface.desk.back_left':   { cap: 1, accept: ['desk_lamp', 'laptop', 'paper_stack', 'plant'] },
+    'surface.desk.back_center': { cap: 1, accept: ['desk_lamp', 'laptop', 'paper_stack', 'plant'] },
+    'surface.desk.back_right':  { cap: 1, accept: ['desk_lamp', 'laptop', 'paper_stack', 'plant'] },
+    'surface.desk.front_left':  { cap: 3, accept: ['note'] },
+    'surface.desk.front_center':{ cap: 3, accept: ['note'] },
+    'surface.desk.front_right': { cap: 3, accept: ['note'] },
+    'shelf.tier1': { cap: 12, accept: ['book'] },
+    'shelf.tier2': { cap: 12, accept: ['book'] },
+    'shelf.tier3': { cap: 12, accept: ['book'] },
+    'surface.sill.left':  { cap: 1, accept: ['plant', 'moon_lamp'] },
+    'surface.sill.right': { cap: 1, accept: ['plant', 'moon_lamp'] },
+  };
+  /* ---- 资产表：alt=替代槽位顺序，st=状态字段规格（e 枚举 / r 数值区间 / s 字符串长度，d 默认值） ---- */
+  const TALL = ['desk_lamp', 'laptop', 'paper_stack', 'plant'], FRONT = ['surface.desk.front_left', 'surface.desk.front_center', 'surface.desk.front_right'];
+  const ASSETS = {
+    desk:           { alt: ['floor.back_right', 'floor.mid_left'], tint: 'main', st: {} },
+    bookshelf:      { alt: ['floor.mid_left', 'floor.back_right'], tint: 'main', st: { focus_tier: { r: [0, 3], d: 0, int: 1 } } },
+    bed:            { alt: ['floor.mid_right', 'floor.front_left'], tint: 'sec', st: { quilt: { e: ['folded', 'spread'], d: 'folded' } } },
+    rug:            { alt: ['floor.center'], tint: 'main', st: { pattern: { e: ['plain', 'ring'], d: 'plain' } } },
+    storage_box:    { alt: [], tint: 'sec', st: { count: { r: [0, 9], d: 0, int: 1 }, lid: { e: ['closed', 'open'], d: 'closed' } }, fixed: true },
+    pouf:           { alt: ['floor.back_left', 'floor.front_left', 'floor.mid_right'], tint: 'acc', st: { squash: { r: [0, 1], d: 0 } } },
+    photo_frame:    { alt: ['wall.back.frames'], tint: 'main', portable: true, st: { photo: { s: 24, d: '' }, tilt: { r: [-8, 8], d: 0 } } },
+    progress_board: { alt: ['wall.left.board'], tint: 'main', st: { progress: { r: [0, 1], d: 0 }, steps: { r: [1, 6], d: 5, int: 1 } } },
+    note:           { alt: FRONT, tint: 'main', portable: true, st: { age: { e: ['fresh', 'aged'], d: 'fresh' } } },
+    book:           { alt: ['shelf.tier1', 'shelf.tier2', 'shelf.tier3'], tint: 'main', portable: true, st: { count: { r: [1, 4], d: 1, int: 1 }, pulled: { e: [false, true], d: false } } },
+    desk_lamp:      { alt: ['surface.desk.back_left', 'surface.desk.back_center', 'surface.desk.back_right'], tint: 'acc', portable: true, st: { power: { e: ['on', 'off'], d: 'off' } } },
+    plant:          { alt: ['surface.sill.right', 'surface.sill.left', 'surface.desk.back_right'], tint: 'acc', portable: true, st: { growth: { r: [0, 1], d: .3 }, bloom: { e: [false, true], d: false } } },
+    laptop:         { alt: ['surface.desk.back_center', 'surface.desk.back_left', 'surface.desk.back_right'], tint: 'light', portable: true, st: { screen: { e: ['on', 'off'], d: 'off' }, app: { e: ['task', 'idle'], d: 'idle' } } },
+    paper_stack:    { alt: ['surface.desk.back_right', 'surface.desk.back_center', 'surface.desk.back_left'], tint: 'sec', portable: true, st: { height: { r: [1, 5], d: 1, int: 1 } } },
+    moon_lamp:      { alt: ['surface.sill.left', 'surface.sill.right'], tint: 'light', portable: true, st: { power: { e: ['on', 'off'], d: 'off' }, glow: { r: [0, 1], d: .6 } } },
+  };
+  const TINTS = ['main', 'sec', 'acc', 'light'], KINDS = ['profile', 'recent', 'person', 'goal'];
+  const DEFAULT_PALETTE = { id: 'default', main: '#EFAE6E', secondary: '#78B7A4', accent: '#E97B6A', wall: '#F8EDDD', floor: '#D6B48F', light: { mode: 'day', kelvin: 5200, window: 1 } };
+
+  /* ---- 配色校验与修复：格式错误沿用默认；柔和色域外钳制；明度差/色相差不足时拉开 ---- */
+  function fixPalette(p, W) {
+    const out = JSON.parse(JSON.stringify(DEFAULT_PALETTE));
+    if (!p || typeof p !== 'object' || Array.isArray(p)) { W('W_PALETTE_DEFAULT', 'palette 缺失，使用默认配色'); return out; }
+    for (const k of ['main', 'secondary', 'accent', 'wall', 'floor']) {
+      const v = typeof p[k] === 'string' ? p[k].replace('#', '') : '';
+      if (/^[0-9A-Fa-f]{6}$/.test(v)) out[k] = '#' + v.toUpperCase(); else W('W_PALETTE_FORMAT', `palette.${k} 不是 #RRGGBB，沿用默认值`);
+    }
+    /* 彩度 C=(max-min)/255、明度 L=(max+min)/2（sRGB 0–1）：先钳 L，再把 C 钳进 [cMin, min(cMax, 1-|2L-1|)] */
+    const fix = (k, cMin, cMax, lMin, lMax) => { const [h, s, l] = rgb2hsl(...hex2rgb(out[k])), l2 = clamp(l, lMin, lMax), room = 1 - Math.abs(2 * l2 - 1), c = s * (1 - Math.abs(2 * l - 1)), c2 = clamp(c, cMin, Math.min(cMax, room));
+      if (l2 !== l || Math.abs(c2 - c) > 1e-9) { out[k] = rgb2hex(...hsl2rgb(h, c2 / room, l2)); W('W_PALETTE_CLAMP', `palette.${k} 超出柔和色域，已钳制为 ${out[k]}`); } return [h, c2, l2]; };
+    const [hm, cm, lm] = fix('main', .12, .55, .35, .82), [hs] = fix('secondary', .12, .55, .35, .82), [, , lw] = fix('wall', 0, .22, .7, .95);
+    fix('accent', .12, .55, .4, .85); fix('floor', 0, .4, .45, .85);
+    if (Math.abs(lm - lw) < .1) { let l2 = lm < lw ? lw - .1 : lw + .1; if (l2 > .82) l2 = lw - .1; const rm = 1 - Math.abs(2 * l2 - 1); out.main = rgb2hex(...hsl2rgb(hm, Math.min(cm, rm) / rm, l2)); W('W_PALETTE_CONTRAST', `main 与 wall 明度差不足 0.10，main 调整为 ${out.main}`); }
+    const d = Math.abs(hs - hm) % 360; if (Math.min(d, 360 - d) < 20) { out.secondary = rgb2hex(...hsl2rgb(hm + 40, .45, .6)); W('W_PALETTE_HUE', `secondary 与 main 色相差不足 20°，偏移为 ${out.secondary}`); }
+    const L = p.light && typeof p.light === 'object' ? p.light : {};
+    if (['day', 'night'].includes(L.mode)) out.light.mode = L.mode; else W('W_LIGHT_MODE', 'palette.light.mode 非法，按 day 处理');
+    const kv = Math.round(Number(L.kelvin)), wv = Number(L.window);
+    out.light.kelvin = Number.isFinite(kv) ? clamp(kv, 1800, 9000) : 5200; if (out.light.kelvin !== kv) W('W_LIGHT_KELVIN', `kelvin 非法或越界，取 ${out.light.kelvin}`);
+    out.light.window = Number.isFinite(wv) ? clamp(wv, 0, 1) : (out.light.mode === 'night' ? .15 : 1); if (out.light.window !== wv) W('W_LIGHT_WINDOW', `window 非法或越界，取 ${out.light.window}`);
+    out.id = cut(p.id || 'unnamed', 24);
+    return out;
+  }
+
+  const units = (o) => o.asset === 'book' ? o.state.count : 1;
+
+  /* ---- 校验 + 降级：输入为合成后的场景（objects 带 layer 标签），输出可渲染场景与降级报告 ---- */
+  function validateScene(raw, memIndex) {
+    const rep = [], W = (code, msg) => rep.push({ code, msg });
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { scene: null, report: [{ code: 'E_NOT_OBJECT', msg: '顶层不是对象，保留上一场景' }] };
+    const s = { protocol: 'yiyu.scene/1', scene_id: 'scn_fallback', revision: 1, topic: { id: 'tp_unknown', title: '未命名话题', summary: '' },
+      palette: fixPalette(raw.palette, W), objects: [], unplaced: [], companion: { anchor: 'at_center', action: 'idle', bubble: null }, status_bar: { remembered: [], task: null } };
+    if (raw.protocol !== 'yiyu.scene/1') W('W_PROTOCOL', 'protocol 缺失或版本不符，按 v1 解析');
+    if (typeof raw.scene_id === 'string' && raw.scene_id) s.scene_id = cut(raw.scene_id, 32); else W('W_SCENE_ID', 'scene_id 缺失，使用 scn_fallback');
+    if (Number.isInteger(raw.revision) && raw.revision > 0) s.revision = raw.revision;
+    const tp = raw.topic;
+    if (tp && typeof tp === 'object' && !Array.isArray(tp)) s.topic = { id: cut(tp.id || 'tp_unknown', 24), title: cut(tp.title || '未命名话题', 12), summary: cut(tp.summary || '', 40) };
+    else W('W_TOPIC', 'topic 缺失，使用默认话题');
+
+    const objs = Array.isArray(raw.objects) ? raw.objects : [];
+    if (!Array.isArray(raw.objects)) W('W_OBJECTS', 'objects 不是数组，按空数组处理');
+    const ov = new Map();
+    if (Array.isArray(raw.overrides)) for (const o of raw.overrides) {
+      if (o && typeof o.id === 'string' && o.state && typeof o.state === 'object' && !Array.isArray(o.state)) ov.set(o.id, o.state);
+      else W('W_OVERRIDE', 'overrides 条目非法，已忽略');
+    }
+    const used = new Set(), load = {}, memUsed = new Set(), unplaced = [], placed = [];
+    const providerOK = (slot) => !(slot.startsWith('surface.desk') || slot.startsWith('shelf.')) || placed.some(o => o.asset === (slot[0] === 's' && slot[1] === 'h' ? 'bookshelf' : 'desk'));
+    const fits = (slot, o) => SLOTS[slot].accept.includes(o.asset) && (load[slot] || 0) + units(o) <= SLOTS[slot].cap && providerOK(slot);
+    const place = (o) => {
+      let slot = o.slot, why = '';
+      if (!SLOTS[slot]) why = 'W_UNKNOWN_SLOT';
+      else if (!SLOTS[slot].accept.includes(o.asset)) why = 'W_SLOT_MISMATCH';
+      else if (!providerOK(slot)) why = 'W_PROVIDER_MISSING';
+      else if ((load[slot] || 0) + units(o) > SLOTS[slot].cap) why = 'W_OVERFLOW';
+      if (why) {
+        const alt = ASSETS[o.asset].alt.find(x => fits(x, o));
+        W(why, `${o.id}(${o.asset}) 不能放在 ${slot}` + (alt ? `，改放 ${alt}` : ''));
+        if (!alt) { if (ASSETS[o.asset].portable && unplaced.length < 9) { unplaced.push(o.memory || { id: null, kind: 'recent', label: o.id }); W('W_UNPLACED', `${o.id} 放入收纳箱`); } else W('W_DROPPED', `${o.id} 已丢弃`); return; }
+        slot = alt;
+      }
+      load[slot] = (load[slot] || 0) + units(o);
+      placed.push({ ...o, slot });
+    };
+    const norm = (o, layer) => {
+      const A = ASSETS[o.asset], st = {}, src = o.state && typeof o.state === 'object' && !Array.isArray(o.state) ? o.state : {};
+      for (const k in A.st) {
+        const sp = A.st[k], v = src[k]; let val = sp.d;
+        if (sp.e) { if (sp.e.includes(v)) val = v; else if (v !== undefined) W('W_STATE', `${o.id}.${k}=${JSON.stringify(v)} 非法，用默认值 ${JSON.stringify(sp.d)}`); }
+        else if (sp.s) { if (typeof v === 'string') val = cut(v, sp.s); else if (v !== undefined) W('W_STATE', `${o.id}.${k} 应为字符串，用默认值`); }
+        else if (typeof v === 'number' && isFinite(v)) { val = clamp(sp.int ? Math.round(v) : v, sp.r[0], sp.r[1]); if (val !== v) W('W_STATE', `${o.id}.${k}=${v} 越界，钳制为 ${val}`); }
+        else if (v !== undefined) W('W_STATE', `${o.id}.${k} 应为数值，用默认值 ${sp.d}`);
+        st[k] = val;
+      }
+      for (const k in src) if (!(k in A.st)) W('W_STATE_KEY', `${o.id}.state.${k} 不是该资产的状态字段，已忽略`);
+      const out = { id: o.id, asset: o.asset, slot: o.slot, tint: A.tint, state: st, memory: null, priority: 1, layer };
+      if (TINTS.includes(o.tint)) out.tint = o.tint; else if (o.tint !== undefined) W('W_TINT', `${o.id}.tint=${JSON.stringify(o.tint)} 非法，用资产默认 ${A.tint}`);
+      if (Number.isInteger(o.priority)) out.priority = clamp(o.priority, 0, 3);
+      const m = o.memory;
+      if (m && typeof m === 'object' && typeof m.id === 'string' && m.id) {
+        if (memIndex && !memIndex.has(m.id)) W('W_UNKNOWN_MEMORY', `${o.id} 绑定的记忆 ${m.id} 不在记忆索引中，解除绑定`);
+        else if (memUsed.has(m.id)) W('W_DUP_MEMORY', `${o.id} 与其他物件重复绑定 ${m.id}，解除绑定`);
+        else { const kind = KINDS.includes(m.kind) ? m.kind : 'recent'; if (kind !== m.kind) W('W_MEMORY_KIND', `${o.id} 的记忆类型 ${JSON.stringify(m.kind)} 非法，按 recent 处理`); memUsed.add(m.id); out.memory = { id: cut(m.id, 24), kind, label: cut(m.label || '', 14) }; }
+      } else if (m !== null && m !== undefined) W('W_MEMORY', `${o.id}.memory 格式非法，按未绑定处理`);
+      return out;
+    };
+    for (const o of objs) {
+      if (!o || typeof o !== 'object' || Array.isArray(o)) { W('W_OBJECT', 'objects 中有非对象元素，已忽略'); continue; }
+      if (o.layer === 'framework' || o.layer === 'profile') place(norm(o.layer === 'profile' ? { ...o, state: { ...(o.state || {}), ...(ov.get(o.id) || {}) } } : o, o.layer));
+    }
+    for (const id of ov.keys()) if (!objs.some(o => o && o.layer === 'profile' && o.id === id)) W('W_OVERRIDE', `overrides 引用了不存在的画像层物件 ${id}`);
+    let topic = [];
+    for (const [i, o] of objs.entries()) {
+      if (!o || typeof o !== 'object' || Array.isArray(o) || o.layer === 'framework' || o.layer === 'profile') continue;
+      if (!ASSETS[o.asset]) { W('W_UNKNOWN_ASSET', `资产 ${JSON.stringify(o.asset)} 不存在，物件已丢弃`); if (o.memory && o.memory.id) unplaced.push({ id: o.memory.id, kind: 'recent', label: cut(o.memory.label || '', 14) }); continue; }
+      if (ASSETS[o.asset].fixed) { W('W_RESERVED_ASSET', `资产 ${o.asset} 由框架保留，物件已丢弃`); continue; }
+      let id = o.id;
+      if (typeof id !== 'string' || !/^t_[a-z0-9_]{1,22}$/.test(id) || used.has(id)) { id = 't_auto_' + i; W('W_ID', `物件 id ${JSON.stringify(o.id)} 非法或重复，改为 ${id}`); }
+      used.add(id);
+      topic.push(norm({ ...o, id }, 'topic'));
+    }
+    topic.sort((a, b) => b.priority - a.priority);
+    if (topic.length > 32) { W('W_TOO_MANY', `话题层物件 ${topic.length} 个超过上限 32，按优先级裁剪`); topic.length = 32; }
+    topic.forEach(place);
+
+    const c = raw.companion && typeof raw.companion === 'object' ? raw.companion : {};
+    if (['at_window', 'at_shelf', 'at_desk', 'at_board', 'at_center'].includes(c.anchor)) s.companion.anchor = c.anchor; else W('W_ANCHOR', `companion.anchor=${JSON.stringify(c.anchor)} 非法，用 at_center`);
+    if (['idle', 'organize', 'execute'].includes(c.action)) s.companion.action = c.action; else W('W_ACTION', `companion.action=${JSON.stringify(c.action)} 非法，用 idle`);
+    if (c.bubble && typeof c.bubble.text === 'string' && c.bubble.text.trim()) s.companion.bubble = { text: cut(c.bubble.text.trim(), 16), ttl: clamp(Math.round(Number(c.bubble.ttl)) || 6, 2, 10) };
+    else if (c.bubble !== null && c.bubble !== undefined) W('W_BUBBLE', 'companion.bubble 格式非法，已忽略');
+    const sb = raw.status_bar && typeof raw.status_bar === 'object' ? raw.status_bar : {};
+    if (Array.isArray(sb.remembered)) s.status_bar.remembered = sb.remembered.filter(x => typeof x === 'string' && x.trim()).slice(0, 3).map(x => cut(x.trim(), 14));
+    else if (sb.remembered !== undefined) W('W_STATUS', 'status_bar.remembered 不是数组，按空数组处理');
+    if (sb.task && typeof sb.task === 'object' && typeof sb.task.title === 'string' && sb.task.title.trim()) s.status_bar.task = { title: cut(sb.task.title.trim(), 12), progress: clamp(Number(sb.task.progress) || 0, 0, 1) };
+    else if (sb.task !== null && sb.task !== undefined) W('W_STATUS', 'status_bar.task 格式非法，按无任务处理');
+    const box = placed.find(o => o.asset === 'storage_box');
+    if (box) { box.state.count = unplaced.length; box.state.lid = unplaced.length ? 'open' : 'closed'; }
+    s.objects = placed; s.unplaced = unplaced;
+    return { scene: s, report: rep };
+  }
+
+  /* ---- 合成：框架层 + 画像层 + 模型输出的话题层 ---- */
+  const compose = (raw, profile, fixed) => ({ ...raw, objects: Array.isArray(raw.objects)
+    ? [...fixed.map(o => ({ ...o, layer: 'framework' })), ...profile.map(o => ({ ...o, layer: 'profile' })), ...raw.objects.map(o => o && typeof o === 'object' && !Array.isArray(o) ? { ...o, layer: 'topic' } : o)]
+    : raw.objects });
+
+  /* ---- 增量更新：diff 原子应用，任何一条 op 失败则整份拒绝 ---- */
+  function applyDiff(base, diff) {
+    const err = (m) => ({ scene: null, error: m });
+    if (!diff || diff.protocol !== 'yiyu.scene-diff/1') return err('协议头不是 yiyu.scene-diff/1');
+    if (diff.scene_id !== base.scene_id) return err(`scene_id ${JSON.stringify(diff.scene_id)} 与当前场景 ${base.scene_id} 不一致`);
+    if (diff.base_revision !== base.revision) return err(`base_revision ${diff.base_revision} 与当前 revision ${base.revision} 不一致`);
+    if (!Array.isArray(diff.ops) || !diff.ops.length || diff.ops.length > 12) return err('ops 必须为 1–12 条');
+    const s = JSON.parse(JSON.stringify(base)), find = (id) => s.objects.find(o => o.id === id);
+    for (const op of diff.ops) {
+      if (!op || typeof op !== 'object') return err('op 不是对象');
+      if (op.op === 'add') { if (!op.object || typeof op.object.id !== 'string' || find(op.object.id)) return err(`add：id ${JSON.stringify(op.object && op.object.id)} 缺失或已存在`); s.objects.push({ ...op.object, layer: 'topic' }); }
+      else if (op.op === 'remove') { const i = s.objects.findIndex(o => o.id === op.id && o.layer === 'topic'); if (i < 0) return err(`remove：找不到话题层物件 ${op.id}`); s.objects.splice(i, 1); }
+      else if (op.op === 'move') { const o = find(op.id); if (!o || o.layer !== 'topic' || !SLOTS[op.slot]) return err(`move：${op.id} 不可移动或槽位 ${op.slot} 不存在`); o.slot = op.slot; }
+      else if (op.op === 'state') { const o = find(op.id); if (!o || !o.state || !op.state || typeof op.state !== 'object') return err(`state：${op.id} 或 state 字段缺失`); Object.assign(o.state, op.state); }
+      else if (op.op === 'bind') { const o = find(op.id); if (!o || !op.memory) return err(`bind：${op.id} 或 memory 字段缺失`); o.memory = op.memory; }
+      else if (op.op === 'companion') { if (!op.companion) return err('companion：字段缺失'); s.companion = { ...s.companion, ...op.companion }; }
+      else if (op.op === 'status') { if (!op.status_bar) return err('status：字段缺失'); s.status_bar = op.status_bar; }
+      else if (op.op === 'palette') { if (!op.palette) return err('palette：字段缺失'); s.palette = { ...s.palette, ...op.palette, light: { ...s.palette.light, ...(op.palette.light || {}) } }; }
+      else if (op.op === 'topic') { if (!op.topic) return err('topic：字段缺失'); s.topic = { ...s.topic, ...op.topic }; }
+      else return err(`未知 op：${JSON.stringify(op.op)}`);
+    }
+    s.revision = base.revision + 1;
+    return { scene: s, error: null };
+  }
+
+  /* ---- 示例数据 ---- */
+  const N = (id, asset, slot, tint, state, mid, kind, label) => ({ id, asset, slot, tint, state, memory: mid ? { id: mid, kind, label } : null });
+  const FIXED = [N('f_box', 'storage_box', 'floor.front_right', 'sec', { count: 0, lid: 'closed' })];
+  const PROFILE = [
+    N('p_desk', 'desk', 'floor.back_right', 'main', {}, 'mem_p_study', 'profile', '习惯在书桌前学习'),
+    N('p_shelf', 'bookshelf', 'floor.mid_left', 'main', { focus_tier: 0 }, 'mem_p_books', 'profile', '书都在书架上'),
+    N('p_bed', 'bed', 'floor.mid_right', 'sec', { quilt: 'folded' }, 'mem_p_sleep', 'profile', '作息偏晚'),
+    N('p_rug', 'rug', 'floor.center', 'main', { pattern: 'ring' }),
+    N('p_pouf', 'pouf', 'floor.back_left', 'acc', { squash: 0 }, 'mem_p_rest', 'profile', '喜欢窝在窗边'),
+    N('p_lamp', 'desk_lamp', 'surface.desk.back_left', 'acc', { power: 'off' }),
+    N('p_plant', 'plant', 'surface.sill.right', 'acc', { growth: .4, bloom: false }, 'mem_p_plant', 'profile', '窗台的绿萝'),
+    N('p_moon', 'moon_lamp', 'surface.sill.left', 'light', { power: 'off', glow: .6 }),
+    N('p_book_math', 'book', 'shelf.tier2', 'main', { count: 4, pulled: false }, 'mem_k_math', 'profile', '高数'),
+    N('p_book_eng', 'book', 'shelf.tier1', 'sec', { count: 3, pulled: false }, 'mem_k_eng', 'profile', '英语'),
+    N('p_book_cs', 'book', 'shelf.tier3', 'acc', { count: 2, pulled: false }, 'mem_k_cs', 'profile', '计算机'),
+  ];
+  const SCENES = [
+    { protocol: 'yiyu.scene/1', scene_id: 'scn_study_01', revision: 1,
+      topic: { id: 'tp_math_review', title: '高数期末复习', summary: '分三段复习，先攻极限与微分' },
+      palette: { id: 'paper_morning', main: '#EFAE6E', secondary: '#78B7A4', accent: '#E97B6A', wall: '#F8EDDD', floor: '#D6B48F', light: { mode: 'day', kelvin: 5200, window: 1 } },
+      objects: [
+        N('t_note_limit', 'note', 'surface.desk.front_left', 'main', { age: 'fresh' }, 'mem_r_101', 'recent', '极限 50 题'),
+        N('t_note_wed', 'note', 'surface.desk.front_left', 'acc', { age: 'fresh' }, 'mem_r_102', 'recent', '周三前刷完'),
+        N('t_note_errbook', 'note', 'surface.desk.front_center', 'sec', { age: 'fresh' }, 'mem_r_103', 'recent', '整理错题本'),
+        N('t_frame_roommate', 'photo_frame', 'wall.back.frames', 'main', { photo: 'ph_roommate', tilt: -3 }, 'mem_h_201', 'person', '室友'),
+        N('t_frame_teacher', 'photo_frame', 'wall.back.frames', 'sec', { photo: 'ph_teacher', tilt: 2 }, 'mem_h_202', 'person', '高数老师'),
+        N('t_board_math', 'progress_board', 'wall.left.board', 'main', { progress: .4, steps: 5 }, 'mem_g_301', 'goal', '期末高数复习'),
+      ],
+      overrides: [{ id: 'p_book_math', state: { pulled: true } }, { id: 'p_shelf', state: { focus_tier: 2 } }],
+      companion: { anchor: 'at_shelf', action: 'organize', bubble: { text: '高数书找出来了，计划也记下了', ttl: 6 } },
+      status_bar: { remembered: ['高数分三段复习', '周三前刷完极限题', '错题本要整理'], task: { title: '期末高数复习', progress: .4 } } },
+    { protocol: 'yiyu.scene/1', scene_id: 'scn_task_02', revision: 1,
+      topic: { id: 'tp_ch3_materials', title: '整理第 3 章资料', summary: '后台归档课件，核对引用' },
+      palette: { id: 'lake_focus', main: '#6FA6D8', secondary: '#EECD65', accent: '#EC9160', wall: '#EAF1F6', floor: '#B7C3CE', light: { mode: 'day', kelvin: 6000, window: .8 } },
+      objects: [
+        N('t_note_ch3', 'note', 'surface.desk.front_left', 'main', { age: 'fresh' }, 'mem_r_111', 'recent', '第 3 章课件'),
+        N('t_note_cite', 'note', 'surface.desk.front_right', 'acc', { age: 'fresh' }, 'mem_r_112', 'recent', '引用待核对'),
+        N('t_laptop', 'laptop', 'surface.desk.back_center', 'light', { screen: 'on', app: 'task' }),
+        N('t_paper', 'paper_stack', 'surface.desk.back_right', 'sec', { height: 3 }, 'mem_r_113', 'recent', '已归档 12 份'),
+        N('t_frame_teammate', 'photo_frame', 'wall.back.frames', 'acc', { photo: 'ph_teammate', tilt: 0 }, 'mem_h_211', 'person', '项目队友'),
+        N('t_board_ch3', 'progress_board', 'wall.left.board', 'main', { progress: .6, steps: 5 }, 'mem_g_311', 'goal', '第 3 章资料'),
+      ],
+      overrides: [],
+      companion: { anchor: 'at_desk', action: 'execute', bubble: { text: '第 3 章资料整理过半', ttl: 6 } },
+      status_bar: { remembered: ['课件按章节归档', '引用待核对'], task: { title: '整理第 3 章资料', progress: .6 } } },
+    { protocol: 'yiyu.scene/1', scene_id: 'scn_night_03', revision: 1,
+      topic: { id: 'tp_late_chat', title: '深夜闲聊', summary: '周末约饭，想看的电影' },
+      palette: { id: 'lavender_night', main: '#8D7BC4', secondary: '#6FB0AE', accent: '#F3D36B', wall: '#D8D2E8', floor: '#A58F7C', light: { mode: 'night', kelvin: 3000, window: .15 } },
+      objects: [
+        N('t_note_hotpot', 'note', 'surface.desk.front_left', 'acc', { age: 'fresh' }, 'mem_r_121', 'recent', '周末约火锅'),
+        N('t_note_movie', 'note', 'surface.desk.front_left', 'main', { age: 'fresh' }, 'mem_r_122', 'recent', '想看的电影'),
+        N('t_note_cold', 'note', 'surface.desk.front_center', 'sec', { age: 'aged' }, 'mem_r_123', 'recent', '感冒好多了'),
+        N('t_frame_mom', 'photo_frame', 'wall.back.frames', 'main', { photo: 'ph_mom', tilt: -2 }, 'mem_h_221', 'person', '妈妈'),
+        N('t_frame_friend', 'photo_frame', 'wall.back.frames', 'sec', { photo: 'ph_friend', tilt: 3 }, 'mem_h_222', 'person', '老朋友'),
+        N('t_frame_roommate', 'photo_frame', 'wall.back.frames', 'acc', { photo: 'ph_roommate', tilt: 0 }, 'mem_h_201', 'person', '室友'),
+      ],
+      overrides: [{ id: 'p_lamp', state: { power: 'on' } }, { id: 'p_moon', state: { power: 'on', glow: .9 } }, { id: 'p_bed', state: { quilt: 'spread' } }],
+      companion: { anchor: 'at_window', action: 'idle', bubble: { text: '夜深了，早点休息', ttl: 8 } },
+      status_bar: { remembered: ['周末约了火锅', '想看的电影'], task: null } },
+  ];
+  const DIFFS = [
+    { protocol: 'yiyu.scene-diff/1', scene_id: 'scn_study_01', base_revision: 1, reason: '用户说周三刷不完', ops: [
+      { op: 'add', object: N('t_note_weekend', 'note', 'surface.desk.front_center', 'acc', { age: 'fresh' }, 'mem_r_104', 'recent', '改到周末刷') },
+      { op: 'state', id: 't_note_wed', state: { age: 'aged' } }, { op: 'state', id: 't_board_math', state: { progress: .2 } },
+      { op: 'companion', companion: { anchor: 'at_board', action: 'execute', bubble: { text: '进度板改了，别有压力', ttl: 6 } } },
+      { op: 'status', status_bar: { remembered: ['高数分三段复习', '改到周末刷'], task: { title: '期末高数复习', progress: .2 } } } ] },
+    { protocol: 'yiyu.scene-diff/1', scene_id: 'scn_task_02', base_revision: 1, reason: '用户追加第 4 章', ops: [
+      { op: 'add', object: N('t_note_ch4', 'note', 'surface.desk.front_right', 'sec', { age: 'fresh' }, 'mem_r_114', 'recent', '第 4 章待整理') },
+      { op: 'state', id: 't_paper', state: { height: 4 } }, { op: 'state', id: 't_board_ch3', state: { progress: .8 } },
+      { op: 'companion', companion: { anchor: 'at_desk', action: 'execute', bubble: { text: '第 4 章也排上了', ttl: 6 } } },
+      { op: 'status', status_bar: { remembered: ['课件按章节归档', '第 4 章待整理'], task: { title: '整理第 3 章资料', progress: .8 } } } ] },
+    { protocol: 'yiyu.scene-diff/1', scene_id: 'scn_night_03', base_revision: 1, reason: '用户说明早还有课', ops: [
+      { op: 'add', object: N('t_note_class', 'note', 'surface.desk.front_right', 'acc', { age: 'fresh' }, 'mem_r_124', 'recent', '明早八点有课') },
+      { op: 'state', id: 'p_moon', state: { glow: 1 } },
+      { op: 'companion', companion: { anchor: 'at_window', action: 'idle', bubble: { text: '明早还有课，先睡吧', ttl: 8 } } },
+      { op: 'status', status_bar: { remembered: ['周末约了火锅', '明早八点有课'], task: null } } ] },
+  ];
+  /* 故意写错的场景：覆盖未知资产、槽位溢出、不存在的槽位、类别不匹配、非法 id/状态/配色/文案、未知记忆 */
+  const BAD = { protocol: 'yiyu.scene/1', scene_id: 'scn_bad', revision: 1, topic: { id: 'tp_bad', title: '故意写错的场景', summary: '演示校验与降级' },
+    palette: { id: 'bad', main: 'red', secondary: '#00FF00', accent: '#7A7A7A', wall: '#101010', floor: '#D6B48F', light: { mode: 'dusk', kelvin: 20000, window: 3 } },
+    objects: [
+      { id: 't_unicorn', asset: 'unicorn', slot: 'floor.center', memory: { id: 'mem_x1', kind: 'recent', label: '不存在的资产' } },
+      N('t_b1', 'note', 'surface.desk.front_left', 'pink', { age: 'ancient', color: 'red' }, 'mem_x2', 'mood', '这是一条特别特别长的标签文字'),
+      N('t_b2', 'note', 'surface.desk.front_left', 'main', { age: 'fresh' }, 'mem_h_201', 'person', '室友'), N('t_b3', 'note', 'surface.desk.front_left', 'sec', { age: 'fresh' }), N('t_b4', 'note', 'surface.desk.front_left', 'acc', { age: 'fresh' }),
+      N('t_b5', 'note', 'surface.desk.front_center', 'main', { age: 'fresh' }), N('t_b6', 'note', 'surface.desk.front_center', 'sec', { age: 'fresh' }), N('t_b7', 'note', 'surface.desk.front_center', 'acc', { age: 'fresh' }),
+      N('t_b8', 'note', 'surface.desk.front_right', 'sec', { age: 'fresh' }), N('t_b9', 'note', 'surface.desk.front_right', 'acc', { age: 'fresh' }), N('t_b10', 'note', 'surface.desk.front_right', 'main', { age: 'fresh' }),
+      N('t_b11', 'note', 'shelf.tier9', 'main', { age: 'fresh' }, 'mem_x3', 'recent', '槽位不存在'),
+      { id: 'bad id!', asset: 'book', slot: 'shelf.tier1', state: { count: 9 } },
+      N('t_lamp', 'desk_lamp', 'surface.desk.back_left', 'acc', { power: 'on' }, 'mem_h_201', 'person', '重复绑定'),
+    ],
+    overrides: [{ id: 'p_ghost', state: { power: 'on' } }, { id: 'p_bed', state: { quilt: 'messy' } }],
+    companion: { anchor: 'at_roof', action: 'dance', bubble: { text: '这段气泡文案特别特别长长长长长长', ttl: 99 } },
+    status_bar: { remembered: ['ok', 123, '这条记忆文案特别特别长长长长'], task: { title: '任务标题也特别特别长长长长', progress: 7 } } };
+
+  return { SLOTS, ASSETS, TINTS, KINDS, DEFAULT_PALETTE, validateScene, compose, applyDiff, fixPalette, hex2rgb, rgb2hex, rgb2hsl, hsl2rgb, SCENES, PROFILE, FIXED, DIFFS, BAD };
+})();
+</script>
+
+<script type="module">
+/* ===== 渲染原型：three.js r160（ES Module 动态 import + CDN 回退；r160 起已移除 UMD 全局构建） ===== */
+const Y = YIYU, $ = (id) => document.getElementById(id);
+const CDNS = ['https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js', 'https://unpkg.com/three@0.160.0/build/three.module.js', 'https://registry.npmmirror.com/three/0.160.0/files/build/three.module.js'];
+let THREE = null;
+for (const url of CDNS) {   // 某个 CDN 挂起超过 6 秒也按失败处理，继续试下一个
+  try { THREE = await Promise.race([import(url), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))]); console.info('[忆隅] three.js r' + THREE.REVISION + ' ← ' + url); break; }
+  catch (e) { console.warn('[忆隅] CDN 加载失败或超时：' + url); }
+}
+if (!THREE) { const d = document.createElement('div'); d.id = 'fail'; d.textContent = 'three.js 加载失败：请检查网络后刷新（需访问 CDN）'; document.body.appendChild(d); throw new Error('three.js load failed'); }
+
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => t * t * (3 - 2 * t);
+const spring = (t) => t >= 1 ? 1 : 1 - Math.exp(-7 * t) * Math.cos(11 * t);   // 阻尼弹簧：物件落位时轻弹一下
+const inBack = (t) => 2.70158 * t * t * t - 1.70158 * t * t;                   // 退场：先微微鼓起再缩没
+const hash = (s) => { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rnd = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const mixHex = (a, b, t) => { const A = Y.hex2rgb(a), B = Y.hex2rgb(b); return Y.rgb2hex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); };
+/* 色温 → RGB：Tanner Helland 近似公式（公有领域），输出为 sRGB 0–1 */
+function kelvin2rgb(k) {
+  const t = k / 100; let r, g, b;
+  if (t <= 66) { r = 255; g = 99.4708025861 * Math.log(t) - 161.1195681661; b = t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307; }
+  else { r = 329.698727446 * Math.pow(t - 60, -0.1332047592); g = 288.1221695283 * Math.pow(t - 60, -0.0755148492); b = 255; }
+  return [r, g, b].map(v => clamp(v, 0, 255) / 255);
+}
+
+/* ---- 配色角色：所有黏土网格共用一个材质，颜色写在顶点色里（线性空间），换配色时只重算顶点色 ---- */
+const ROLE = ['main', 'sec', 'acc', 'wall', 'floor', 'light', 'dark', 'wood', 'leaf', 'paper', 'white', 'ink'], RI = Object.fromEntries(ROLE.map((r, i) => [r, i]));
+const C3 = (h) => new THREE.Color(h), mix3 = (a, b, t) => a.clone().lerp(b, t);
+function rolesOf(p) { const m = C3(p.main), s = C3(p.secondary), a = C3(p.accent), w = C3(p.wall), f = C3(p.floor), wh = C3('#FFFDF8'), ink = C3('#3B3550'); return [m, s, a, w, f, mix3(w, wh, .65), C3('#4A4458'), mix3(f, ink, .3), mix3(C3('#6DBE8B'), s, .25), mix3(wh, m, .16), wh, ink]; }
+let RC = rolesOf(Y.DEFAULT_PALETTE), RCt = RC, palT = 1;
+const light = { kelvin: 5200, window: 1 }, lightT = { kelvin: 5200, window: 1 };
+const parseCol = (s) => { const [a, r = ''] = s.split('>'), [b, t = 0] = r.split(':'); return [RI[a], RI[b] ?? RI[a], +t]; };   // 'sec>light:.35' = sec 与 light 按 0.35 混合
+
+/* ---- 自研软圆角盒：把细分立方体的顶点投影到「内盒 + 半径 r」的表面上，法线解析求得 ---- */
+const geoCache = new Map(), G = (key, make) => geoCache.get(key) || (geoCache.set(key, make()), geoCache.get(key));
+function roundedBox(w, h, d, r, k = 2) {
+  return G(`b${w},${h},${d},${r},${k}`, () => {
+    const H = [w / 2, h / 2, d / 2]; r = Math.min(r, ...H);
+    const axis = (hf) => { const a = []; for (let j = k; j >= 1; j--) a.push(-(hf - r) - r * Math.tan(j * Math.PI / (4 * k))); a.push(-(hf - r), hf - r); for (let j = 1; j <= k; j++) a.push(hf - r + r * Math.tan(j * Math.PI / (4 * k))); return a; };
+    const A = H.map(axis), n = 2 * k + 2, pos = [], nor = [], idx = [];
+    for (let f = 0; f < 6; f++) {
+      const a = f >> 1, sg = f & 1 ? 1 : -1, b = (a + 1) % 3, c = (a + 2) % 3, base = pos.length / 3;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const p = [0, 0, 0]; p[a] = sg * H[a]; p[b] = A[b][i]; p[c] = A[c][j];
+        const q = p.map((v, m) => clamp(v, -(H[m] - r), H[m] - r)), dv = p.map((v, m) => v - q[m]), l = Math.hypot(...dv) || 1;
+        pos.push(q[0] + dv[0] / l * r, q[1] + dv[1] / l * r, q[2] + dv[2] / l * r); nor.push(dv[0] / l, dv[1] / l, dv[2] / l);
+      }
+      for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const v = base + j * n + i; if (sg > 0) idx.push(v, v + 1, v + n + 1, v, v + n + 1, v + n); else idx.push(v, v + n + 1, v + 1, v, v + n, v + n + 1); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+    return g;
+  });
+}
+const sphG = (r, seg = 16) => G('s' + r + ',' + seg, () => new THREE.SphereGeometry(r, seg, Math.round(seg * .7)));
+const cylG = (rt, rb, h, seg = 20) => G('c' + [rt, rb, h, seg], () => new THREE.CylinderGeometry(rt, rb, h, seg));
+const clay = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });   // 哑光黏土：粗糙度 0.95、无金属度
+const clayMeshes = new Set();
+function paint(m) {
+  const { ra, rb, rt } = m.geometry.userData, c = m.geometry.attributes.color.array;
+  for (let i = 0; i < ra.length; i++) { const A = RC[ra[i]], B = RC[rb[i]], t = rt[i]; c[i * 3] = A.r + (B.r - A.r) * t; c[i * 3 + 1] = A.g + (B.g - A.g) * t; c[i * 3 + 2] = A.b + (B.b - A.b) * t; }
+  m.geometry.attributes.color.needsUpdate = true;
+}
+const Z3 = [0, 0, 0], ONE3 = [1, 1, 1];
+/* 合并构建器：一个资产实例 = 一个网格 = 一次绘制调用 */
+class Builder {
+  constructor() { this.p = []; this.n = []; this.i = []; this.ra = []; this.rb = []; this.rt = []; }
+  add(geo, col, pos = Z3, rot = Z3, scl = ONE3) {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scl)), nm = new THREE.Matrix3().getNormalMatrix(m);
+    const P = geo.attributes.position, N = geo.attributes.normal, base = this.p.length / 3, v = new THREE.Vector3(), [a, b, t] = parseCol(col);
+    for (let k = 0; k < P.count; k++) { v.fromBufferAttribute(P, k).applyMatrix4(m); this.p.push(v.x, v.y, v.z); v.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); this.n.push(v.x, v.y, v.z); this.ra.push(a); this.rb.push(b); this.rt.push(t); }
+    for (const k of geo.index.array) this.i.push(k + base);
+    return this;
+  }
+  box(w, h, d, r, col, pos, rot) { return this.add(roundedBox(w, h, d, r), col, pos, rot); }
+  cyl(rt, rb, h, col, pos, rot, scl, seg) { return this.add(cylG(rt, rb, h, seg), col, pos, rot, scl); }
+  sph(r, col, pos, scl, rot, seg) { return this.add(sphG(r, seg), col, pos, rot, scl); }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(this.p.length), 3)); g.setIndex(this.i);
+    g.userData = { ra: this.ra, rb: this.rb, rt: this.rt };
+    const m = new THREE.Mesh(g, clay); m.castShadow = m.receiveShadow = true; m.userData.own = true;
+    clayMeshes.add(m); paint(m);
+    return m;
+  }
+}
+
+/* ---- 文字 / 头像 / 屏幕贴图（Canvas，按内容缓存） ---- */
+const FONT = '"PingFang SC","Noto Sans SC","Microsoft YaHei","Hiragino Sans GB",sans-serif';
+const tex = (key, w, h, draw) => G('t' + key, () => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; });
+const textTex = (s) => tex('x' + s, 256, 208, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#3B3550'; g.font = `600 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; const a = [...s], n = Math.ceil(a.length / 5) || 1; for (let i = 0; i < n; i++) g.fillText(a.slice(i * 5, i * 5 + 5).join(''), w / 2, h / 2 + (i - (n - 1) / 2) * 54); });
+const avatarTex = (name) => tex('a' + name, 180, 240, (g, w, h) => { g.fillStyle = '#FFF8EA'; g.fillRect(0, 0, w, h); g.fillStyle = '#8C84A8'; g.beginPath(); g.arc(w / 2, 86, 36, 0, 7); g.fill(); g.beginPath(); g.ellipse(w / 2, 180, 62, 50, 0, Math.PI, 0); g.fill(); g.fillStyle = '#3B3550'; g.font = `600 32px ${FONT}`; g.textAlign = 'center'; g.fillText([...name].slice(0, 5).join(''), w / 2, 222); });
+const screenTex = (on, app) => tex('s' + on + app, 256, 160, (g, w, h) => { g.fillStyle = on ? (app === 'task' ? '#EAF3FF' : '#F3EEFF') : '#2A2736'; g.fillRect(0, 0, w, h); if (!on) return; if (app === 'task') { g.fillStyle = '#9AA7C7'; for (let i = 0; i < 4; i++) g.fillRect(20, 22 + i * 22, 120 + (i * 37) % 80, 9); g.fillStyle = '#D5DEEF'; g.fillRect(20, 124, 216, 14); g.fillStyle = '#F0905C'; g.fillRect(20, 124, 130, 14); } else { g.fillStyle = '#C9BEF0'; g.beginPath(); g.arc(w / 2, h / 2, 34, 0, 7); g.fill(); } });
+const planeMats = new Map();
+function plane(w, h, t, pos, rot, opaque) {
+  const k = t.uuid + (opaque ? 'o' : 't'); let mat = planeMats.get(k);
+  if (!mat) { mat = new THREE.MeshBasicMaterial(opaque ? { map: t } : { map: t, transparent: true, depthWrite: false }); planeMats.set(k, mat); }
+  const m = new THREE.Mesh(G('p' + w + ',' + h, () => new THREE.PlaneGeometry(w, h)), mat);
+  m.position.set(...pos); if (rot) m.rotation.set(...rot);
+  return m;
+}
+
+/* ---- 场景、渲染器、相机 ---- */
+const scene = new THREE.Scene(), world = new THREE.Group(), camera = new THREE.PerspectiveCamera(32, 1, .1, 60); scene.add(world);
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setClearColor(0x000000, 0);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const QLOCK = new URLSearchParams(location.search).get('q');          // ?q=0..3 锁定画质档（0 最高）
+let quality = QLOCK !== null ? clamp(+QLOCK | 0, 0, 3) : 0;
+const prOf = (q) => Math.min(window.devicePixelRatio || 1, [2, 1.5, 1, .75][q]);
+renderer.setPixelRatio(prOf(quality));
+const cam = { yaw: .62, pitch: .42, dist: 8 };
+function placeCamera() {
+  const a = camera.aspect, t = Math.tan(16 * Math.PI / 180), ty = lerp(.75, 1.2, clamp(a - .5, 0, 1));
+  cam.dist = Math.max(3.05 / t, 2.9 / (t * a));
+  camera.position.set(Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, ty + Math.sin(cam.pitch) * cam.dist, Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
+  camera.lookAt(0, ty, 0);
+  wallR.visible = camera.position.x < 1.5; wallL.visible = camera.position.x > -1.5;   // 相机绕到墙外侧时隐藏该墙
+}
+function onResize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); placeCamera(); }
+addEventListener('resize', onResize);
+
+/* ---- 房间外壳（世界单位：米；房间 3×3×3）与窗 ---- */
+const shell = new Builder().box(3.3, .24, 3.3, .1, 'floor', [0, -.12, 0]).box(3.3, 3.24, .16, .07, 'wall', [0, 1.38, -1.58]).box(1.7, .07, .22, .03, 'wood>light:.4', [-.5, 1.285, -1.4]).build();
+const wallL = new Builder().box(.16, 3.24, 3.3, .07, 'wall', [-1.58, 1.38, 0]).build(), wallR = new Builder().box(.16, 3.24, 3.3, .07, 'wall', [1.58, 1.38, 0]).build();
+const win = new Builder();
+for (const y of [1.3, 2.56]) win.box(1.68, .1, .1, .04, 'white', [-.5, y, -1.47]);
+for (const x of [-1.29, .29]) win.box(.1, 1.36, .1, .04, 'white', [x, 1.93, -1.47]);
+win.box(.05, 1.2, .06, .02, 'white', [-.5, 1.93, -1.48]).box(1.5, .05, .06, .02, 'white', [-.5, 1.93, -1.48]);
+const skyD = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.2), new THREE.MeshBasicMaterial({ map: tex('skyD', 256, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#8CC6F2'); gr.addColorStop(1, '#E6F5FF'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; for (const [x, y, r] of [[70, 70, 26], [100, 62, 32], [132, 74, 24], [90, 86, 28]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } }) }));
+const skyN = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.2), new THREE.MeshBasicMaterial({ map: tex('skyN', 256, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0E1330'); gr.addColorStop(1, '#2B3166'); g.fillStyle = gr; g.fillRect(0, 0, w, h); const r = rnd(5); g.fillStyle = '#FFF6CF'; for (let i = 0; i < 26; i++) { g.globalAlpha = .4 + r() * .6; g.fillRect(r() * w, r() * h * .8, 2 + r() * 2, 2 + r() * 2); } g.globalAlpha = 1; g.fillStyle = '#FFF1B8'; g.beginPath(); g.arc(180, 70, 26, 0, 7); g.fill(); g.fillStyle = '#161B40'; g.beginPath(); g.arc(192, 62, 23, 0, 7); g.fill(); }), transparent: true, opacity: 0 }));
+for (const m of [skyD, skyN]) { m.position.set(-.5, 1.93, -1.495); world.add(m); }
+const patch = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.3), new THREE.MeshBasicMaterial({ map: tex('patch', 128, 128, (g) => { g.clearRect(0, 0, 128, 128); g.filter = 'blur(5px)'; g.fillStyle = '#fff'; for (const x of [12, 68]) for (const y of [12, 68]) g.fillRect(x, y, 48, 48); }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+patch.rotation.set(-Math.PI / 2, 0, .22); patch.position.set(-.45, .036, -.35);
+world.add(shell, wallL, wallR, win.build(), patch);
+
+/* ---- 光照：1 盏方向光（唯一投影光源）+ 半球光 + 2 盏常驻点光（关灯时强度为 0，避免灯数变化触发着色器重编译） ---- */
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(3.4, 6.2, 4.8); key.castShadow = quality < 3;
+Object.assign(key.shadow.camera, { left: -2.9, right: 2.9, top: 2.9, bottom: -2.9, near: 1, far: 16 }); key.shadow.camera.updateProjectionMatrix();
+key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0006; key.shadow.normalBias = .03;
+const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1.3), lampL = new THREE.PointLight(0xffd9a0, 0, 5, 2), moonL = new THREE.PointLight(0xfff0c0, 0, 3.5, 2);
+scene.add(key, key.target, hemi, lampL, moonL);
+const MOON = C3('#9DB4FF'), WHITEC = C3('#ffffff'), NIGHT_SKY = C3('#6C7BD0'), NIGHT_GND = C3('#2B2648');
+let night = 0, nightT = 0;
+function applyLight(n) {
+  key.color.setRGB(...kelvin2rgb(light.kelvin), THREE.SRGBColorSpace).lerp(MOON, n);
+  key.intensity = lerp(1.2 + .55 * light.window, .7, n);
+  hemi.color.copy(WHITEC).lerp(NIGHT_SKY, n); hemi.groundColor.copy(RC[RI.floor]).lerp(NIGHT_GND, n); hemi.intensity = lerp(1.3, .85, n);
+  skyN.material.opacity = n; patch.material.opacity = lerp(.3 * light.window, .12, n); patch.material.color.copy(WHITEC).lerp(MOON, n);
+  $('bgN').style.opacity = n;
+}
+
+/* ---- 预设资产工厂：FACTORY[资产](状态, 配色角色, 物件, 组) ---- */
+const glowOn = new THREE.MeshBasicMaterial({ color: '#FFE9A8' }), moonOn = new THREE.MeshBasicMaterial({ color: '#FFF1B8' });
+const FACTORY = {
+  desk: (s, T, o, g) => { const b = new Builder();
+    b.box(1.2, .07, .6, .03, 'wood', [0, .685, 0]).box(.36, .17, .5, .03, 'wood>light:.3', [.36, .565, 0]).sph(.028, 'acc', [.36, .565, .262]);
+    for (const x of [-.5, .5]) for (const z of [-.22, .22]) b.cyl(.045, .04, .65, 'wood>ink:.18', [x, .325, z]);
+    g.add(b.build()); },
+  bookshelf: (s, T, o, g) => { const b = new Builder(), y = [.12, .66, 1.2, 1.68];
+    b.box(.9, 1.7, .04, .015, 'wood>light:.35', [0, .85, -.15]).box(.05, 1.7, .34, .02, 'wood', [-.425, .85, 0]).box(.05, 1.7, .34, .02, 'wood', [.425, .85, 0]);
+    for (const v of y) b.box(.82, .04, .32, .015, 'wood', [0, v - .02, 0]);
+    if (s.focus_tier) b.box(.8, .03, .03, .012, 'acc', [0, y[s.focus_tier - 1] - .02, .165]);   // 正在整理的那一层
+    g.add(b.build()); },
+  bed: (s, T, o, g) => { const b = new Builder();
+    b.box(1.65, .26, .9, .06, 'wood', [0, .13, 0]).box(.1, .72, .9, .045, 'wood>light:.2', [-.78, .36, 0]).box(1.55, .16, .82, .07, 'light', [.02, .34, 0]).box(.34, .12, .56, .055, 'white', [-.5, .46, 0]);
+    if (s.quilt === 'spread') b.box(1, .1, .86, .05, T, [.25, .455, 0]).box(.16, .12, .86, .05, T + '>light:.35', [-.2, .46, 0]); else b.box(.5, .15, .7, .06, T, [.5, .48, 0]);
+    g.add(b.build()); },
+  rug: (s, T, o, g) => { const b = new Builder();
+    b.cyl(.75, .75, .03, T + '>light:.3', [0, .015, 0], Z3, [1, 1, .73], 40);
+    if (s.pattern === 'ring') b.cyl(.5, .5, .034, 'light', [0, .017, 0], Z3, [1, 1, .73], 36);
+    g.add(b.build()); },
+  storage_box: (s, T, o, g) => { const b = new Builder();
+    b.box(.6, .32, .44, .05, T + '>light:.15', [0, .16, 0]).box(.2, .1, .02, .01, 'light', [0, .17, .225]);
+    if (s.count > 0) { b.box(.64, .06, .48, .025, 'wood', [.2, .4, -.1], [0, .3, -.75]); for (let i = 0; i < Math.min(3, s.count); i++) b.box(.2, .26, .012, .004, i ? 'paper' : T + '>light:.5', [-.15 + i * .13, .34, .05 - i * .07], [.3 - i * .2, .4 * i, .2 - i * .15]); }
+    else b.box(.64, .07, .48, .03, 'wood', [0, .355, 0]);
+    g.add(b.build()); },
+  pouf: (s, T, o, g) => { g.add(new Builder().sph(.35, T, [0, .18, 0], [1, .52, 1]).sph(.045, T + '>dark:.25', [0, .355, 0], [1, .5, 1]).build()); },
+  photo_frame: (s, T, o, g) => { g.add(new Builder().box(.24, .3, .03, .012, T, [0, 0, .015]).box(.19, .25, .012, .004, 'paper', [0, 0, .03]).build());
+    if (o.memory) g.add(plane(.18, .24, avatarTex(o.memory.label || '?'), [0, 0, .037], null, true)); },
+  progress_board: (s, T, o, g) => { const b = new Builder(), n = s.steps, done = s.progress * n;
+    b.box(.84, .66, .04, .02, 'wood', [0, 0, .02]).box(.76, .58, .012, .004, 'white', [0, 0, .045]).box(.76, .11, .016, .006, T, [0, .225, .05]);
+    for (let i = 0; i < n; i++) { const y = .11 - i * .5 / n, f = clamp(done - i, 0, 1); b.box(.62, .045, .012, .005, 'wall>dark:.1', [0, y, .052]); if (f > 0) b.box(.62 * f, .045, .018, .005, 'acc', [-.31 * (1 - f), y, .054]); }
+    g.add(b.build()); },
+  note: (s, T, o, g) => { const fresh = s.age === 'fresh', b = new Builder().box(.26, .01, .21, .004, fresh ? T + '>white:.45' : T + '>wood:.5', [0, .005, 0]);
+    if (fresh) b.box(.07, .012, .03, .005, 'acc>white:.4', [0, .011, -.09]);   // 新纸条贴着一小段胶带
+    g.add(b.build());
+    if (o.memory && o.memory.label) g.add(plane(.24, .195, textTex(o.memory.label), [0, .0108, .006], [-Math.PI / 2, 0, 0])); },
+  book: (s, T, o, g) => { const b = new Builder(), r = rnd(hash(o.id)), cols = [T, 'sec', 'acc', 'light>dark:.12'];
+    for (let i = 0; i < s.count; i++) { const h = .24 - r() * .04, x = i * .076, z = s.pulled && i === 0 ? .075 : 0, rx = s.pulled && i === 0 ? -.2 : 0;   // pulled：第一本被抽出
+      b.box(.07, h, .17, .012, cols[(i + (T === 'acc' ? 1 : 0)) % 4], [x, h / 2, z], [rx, 0, 0]).box(.072, .03, .172, .006, 'white>wall:.3', [x, h * .7, z], [rx, 0, 0]); }
+    g.add(b.build()); },
+  desk_lamp: (s, T, o, g) => { const bulb = new Builder().cyl(.09, .1, .03, T, [0, .015, 0]).cyl(.014, .014, .36, 'dark', [0, .2, 0]).cyl(.05, .115, .13, T, [0, .4, .04], [.35, 0, 0]).sph(.05, 'light', [0, .365, .045]).build();
+    if (s.power === 'on') bulb.material = glowOn;
+    g.add(bulb); g.userData.light = [0, .36, .06]; },
+  plant: (s, T, o, g) => { const b = new Builder(), n = 2 + Math.round(s.growth * 4);
+    b.cyl(.085, .062, .12, T, [0, .06, 0]).cyl(.076, .076, .012, 'wood>ink:.5', [0, .122, 0]).cyl(.008, .01, .1 + s.growth * .12, 'leaf>dark:.2', [0, .17 + s.growth * .06, 0]);
+    for (let i = 0; i < n; i++) { const a = i * 2.4; b.sph(.05, i % 2 ? 'leaf' : 'leaf>light:.25', [Math.sin(a) * .05, .16 + (i / n) * (.1 + s.growth * .14), Math.cos(a) * .05], [1, .25, 1.7], [-.5, a, 0]); }
+    if (s.bloom) b.sph(.03, 'acc>white:.3', [0, .3 + s.growth * .12, 0]);
+    g.add(b.build()); },
+  laptop: (s, T, o, g) => { const a = .25, b = new Builder();
+    b.box(.36, .018, .25, .008, 'ink>light:.5', [0, .009, .125]).box(.3, .006, .12, .002, 'dark', [0, .02, .1]).box(.36, .24, .012, .005, 'ink>light:.5', [0, .018 + .12 * Math.cos(a), -.12 * Math.sin(a)], [-a, 0, 0]);
+    g.add(b.build(), plane(.32, .2, screenTex(s.screen === 'on', s.app), [0, .018 + .127 * Math.cos(a), -.12 * Math.sin(a) + .007 * Math.cos(a)], [-a, 0, 0], true)); },
+  paper_stack: (s, T, o, g) => { const b = new Builder(), r = rnd(hash(o.id) + 3);
+    for (let i = 0; i < s.height; i++) b.box(.24, .035, .32, .008, i === 0 ? T + '>light:.3' : i % 2 ? 'paper' : 'white>wall:.5', [(r() - .5) * .02, .0175 + i * .035, (r() - .5) * .02], [0, (r() - .5) * .16, 0]);
+    g.add(b.build()); },
+  moon_lamp: (s, T, o, g) => { const m = new Builder().cyl(.05, .06, .03, 'wood', [0, .015, 0]).sph(.075, 'light>wall:.2', [0, .1, 0], ONE3, Z3, 20).build();
+    if (s.power === 'on') m.material = moonOn;
+    g.add(m); g.userData.light = [0, .14, .05]; },
+};
+
+/* ---- 伙伴：圆角方块小团子，头顶一根「记忆芽」，芽尖发光 ---- */
+const tipMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const comp = { root: new THREE.Group(), yaw: 0, yawT: 0, faceYaw: 0, path: [], walk: 0, sit: 0, sitT: 0, wOrg: 0, wExe: 0, act: 'idle', ready: false, squash: 0 };
+{
+  const b = new Builder();
+  b.box(.46, .42, .4, .16, 'light', [0, .27, 0]);
+  for (const x of [-.15, .15]) b.sph(.045, 'acc>white:.35', [x, .24, .186], [1, .6, .35]);
+  b.box(.05, .014, .02, .006, 'dark', [0, .215, .2]).cyl(.012, .012, .13, 'leaf>dark:.2', [0, .535, 0]).sph(.04, 'leaf', [.035, .56, 0], [1.3, .35, .7], [0, 0, .5]);
+  comp.body = b.build(); comp.root.add(comp.body);
+  const eyeM = new THREE.MeshBasicMaterial({ color: '#3B3550' });
+  comp.eyeL = new THREE.Mesh(sphG(.036, 12), eyeM); comp.eyeR = new THREE.Mesh(sphG(.036, 12), eyeM);
+  comp.eyeL.position.set(-.095, .31, .195); comp.eyeR.position.set(.095, .31, .195); comp.root.add(comp.eyeL, comp.eyeR);
+  const arm = (x) => { const g = new THREE.Group(); g.add(new Builder().box(.09, .17, .09, .04, 'light>wall:.25', [0, -.07, 0]).build()); g.position.set(x, .33, .02); comp.root.add(g); return g; };
+  comp.armL = arm(-.265); comp.armR = arm(.265);
+  const foot = (x) => { const m = new Builder().box(.14, .08, .17, .035, 'sec', [0, 0, 0]).build(); m.position.set(x, .04, .03); comp.root.add(m); return m; };
+  comp.footL = foot(-.11); comp.footR = foot(.11);
+  comp.tip = new THREE.Mesh(sphG(.05, 14), tipMat); comp.tip.position.set(0, .62, 0); comp.root.add(comp.tip);
+  comp.spark = new THREE.Mesh(sphG(.035, 10), tipMat); comp.spark.visible = false;
+  world.add(comp.root, comp.spark);
+}
+
+/* ---- 槽位 → 世界位姿 ---- */
+const U = (u) => (u - .5) * 3, slotXZ = (slot) => ({ x: U(Y.SLOTS[slot].u), z: U(Y.SLOTS[slot].w), yaw: Y.SLOTS[slot].face });
+function poseOf(o, group, sc) {
+  const S = Y.SLOTS[o.slot], i = group.indexOf(o), n = group.length, find = (a) => sc.objects.find(x => x.asset === a);
+  const local = (P, lx, lz) => ({ x: P.x + lx * Math.cos(P.yaw) + lz * Math.sin(P.yaw), z: P.z - lx * Math.sin(P.yaw) + lz * Math.cos(P.yaw), yaw: P.yaw });
+  if (S.u !== undefined) return { x: U(S.u), y: 0, z: U(S.w), yaw: S.face };
+  if (o.slot === 'wall.back.frames') { let col = i % 3; const row = Math.floor(i / 3); if (n === 1) col = 1; else if (n === 2) col = .5 + i; return { x: .39 + col * .42, y: 2.4 - row * .57, z: -1.5, yaw: 0, tilt: o.state.tilt * Math.PI / 180 }; }
+  if (o.slot === 'wall.left.board') return { x: -1.5, y: 1.68, z: .96, yaw: Math.PI / 2 };
+  if (o.slot.startsWith('surface.sill')) return { x: o.slot.endsWith('left') ? -.95 : -.05, y: 1.32, z: -1.39, yaw: 0 };
+  if (o.slot.startsWith('surface.desk')) { const [row, col] = o.slot.slice(13).split('_'), P = slotXZ(find('desk').slot), q = local(P, (['left', 'center', 'right'].indexOf(col) - 1) * .4, row === 'back' ? -.15 : .15);   // 'surface.desk.'.length = 13
+    if (row === 'front') { q.x += (i - (n - 1) / 2) * .15 * Math.cos(P.yaw); q.z -= (i - (n - 1) / 2) * .15 * Math.sin(P.yaw); q.yaw += (hash(o.id) % 100 / 100 - .5) * .5; }
+    return { ...q, y: .72 }; }
+  const P = slotXZ(find('bookshelf').slot), q = local(P, .38 - (o.state.count - 1) * .076, .02); return { ...q, y: [.12, .66, 1.2][+o.slot.slice(-1) - 1] };   // shelf.tierN：从远端排起，近端留给被抽出的那本
+}
+
+/* ---- 场景管理：按实例 id 做 diff，增量过渡（进场弹入 / 退场缩没 / 移动跳跃 / 状态变化轻弹） ---- */
+const inst = new Map();
+let time = 0, bump = 0, flash = 0, bubbleEnd = 0, toastEnd = 0;
+const byAsset = (a) => { for (const it of inst.values()) if (it.o.asset === a && !it.dying) return it; return null; };
+function makeObject(o, pose) {
+  const g = new THREE.Group(); g.userData.id = o.id;
+  FACTORY[o.asset](o.state, o.tint, o, g);
+  g.position.set(pose.x, pose.y, pose.z); g.rotation.set(0, pose.yaw, pose.tilt || 0);
+  g.traverse(m => { m.userData.id = o.id; });
+  return g;
+}
+function drop(g) { world.remove(g); g.traverse(m => { if (m.userData.own) { m.geometry.dispose(); clayMeshes.delete(m); } }); }
+function applyScene(sc) {
+  const bySlot = new Map(); for (const o of sc.objects) { if (!bySlot.has(o.slot)) bySlot.set(o.slot, []); bySlot.get(o.slot).push(o); }
+  const next = new Set(sc.objects.map(o => o.id)); let k = 0;
+  for (const it of inst.values()) if (!next.has(it.o.id)) { it.dying = true; it.anim = { kind: 'out', t: -.025 * k++, dur: .3 }; }
+  k = 0;
+  for (const o of sc.objects) {
+    const pose = poseOf(o, bySlot.get(o.slot), sc), sig = JSON.stringify([o.asset, o.slot, o.tint, o.state, o.memory && o.memory.id, o.memory && o.memory.label]), old = inst.get(o.id);
+    if (old && !old.dying && old.sig === sig) {
+      old.o = o; old.g.rotation.z = pose.tilt || 0;
+      old.anim = Math.abs(old.g.position.x - pose.x) + Math.abs(old.g.position.z - pose.z) + Math.abs(old.g.rotation.y - pose.yaw) > .01 ? { kind: 'move', t: 0, dur: .6, from: old.g.position.clone(), to: new THREE.Vector3(pose.x, pose.y, pose.z) } : null;
+      continue;
+    }
+    const g = makeObject(o, pose); world.add(g);
+    if (old) { drop(old.g); g.scale.setScalar(.8); inst.set(o.id, { o, g, sig, pose, anim: { kind: 'pop', t: 0, dur: .5 } }); }
+    else { g.scale.setScalar(.001); inst.set(o.id, { o, g, sig, pose, anim: { kind: 'in', t: -.2 - .05 * k++, dur: .9 } }); }
+  }
+  setPalette(sc.palette); nightT = sc.palette.light.mode === 'night' ? 1 : 0;
+  setCompanion(sc.companion.anchor, sc.companion.action);
+  if (sc.companion.bubble) showBubble(sc.companion.bubble.text, sc.companion.bubble.ttl);
+  showStatus(sc.status_bar); bump = 1; flash = 1;
+}
+function updateInst(dt) {
+  for (const [id, it] of inst) {
+    const a = it.anim; if (!a) continue;
+    a.t += dt; if (a.t < 0) continue;
+    const u = Math.min(1, a.t / a.dur), g = it.g;
+    if (a.kind === 'in') { g.scale.setScalar(Math.max(.001, spring(u))); g.position.y = it.pose.y + (1 - smooth(u)) * .22; }
+    else if (a.kind === 'pop') g.scale.setScalar(lerp(.8, 1, spring(u)));
+    else if (a.kind === 'move') { const e = smooth(u); g.position.lerpVectors(a.from, a.to, e); g.position.y += Math.sin(Math.PI * e) * .25; }
+    else { g.scale.setScalar(Math.max(.001, 1 - inBack(u))); if (u >= 1) { drop(g); inst.delete(id); continue; } }
+    if (u >= 1) it.anim = null;
+  }
+}
+
+/* ---- 伙伴：语义锚点解析、行走、三种动作 ---- */
+function anchorPose(name) {
+  const shelf = byAsset('bookshelf'), desk = byAsset('desk'), pouf = byAsset('pouf');
+  if (name === 'at_shelf' && shelf) return { x: shelf.g.position.x + .46, z: shelf.g.position.z, yaw: -Math.PI / 2, sit: 0 };
+  if (name === 'at_desk' && desk) return { x: desk.g.position.x - .46, z: desk.g.position.z + .72, yaw: Math.PI, sit: 0 };
+  if (name === 'at_board') return { x: -.78, z: .96, yaw: -Math.PI / 2, sit: 0 };
+  if (name === 'at_window' && pouf) return { x: pouf.g.position.x, z: pouf.g.position.z, yaw: Math.PI, sit: 1 };
+  if (name === 'at_window') return { x: -.6, z: -.62, yaw: Math.PI, sit: 0 };
+  return { x: 0, z: .15, yaw: .5, sit: 0 };   // at_center，以及锚点所需家具不存在时的回退
+}
+function setCompanion(anchor, action) {
+  const A = anchorPose(anchor), p = comp.root.position; comp.act = action; comp.faceYaw = A.yaw; comp.sitT = A.sit;
+  if (!comp.ready) { p.set(A.x, 0, A.z); comp.yaw = comp.yawT = A.yaw; comp.ready = true; return; }
+  comp.path = Math.hypot(p.x - A.x, p.z - A.z) < .05 ? [] : [[0, .12], [A.x, A.z]];   // 途经房间中央，绕开家具
+}
+const _v = new THREE.Vector3(), _w = new THREE.Vector3();
+function updateCompanion(dt, t) {
+  const c = comp, p = c.root.position; let moving = false;
+  if (c.path.length) {
+    const [tx, tz] = c.path[0], dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), step = 1.5 * dt; moving = true;
+    if (d <= step) { p.x = tx; p.z = tz; c.path.shift(); } else { p.x += dx / d * step; p.z += dz / d * step; c.yawT = Math.atan2(dx, dz); }
+  }
+  const arrived = !moving;
+  if (arrived) c.yawT = c.act === 'idle' && (t % 9) < 2.6 ? Math.atan2(camera.position.x - p.x, camera.position.z - p.z) : c.faceYaw + (c.act === 'idle' ? .1 * Math.sin(t * .7) : 0);   // 空闲时偶尔回头看用户
+  let dy = c.yawT - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); c.yaw += dy * Math.min(1, dt * 6); c.root.rotation.y = c.yaw;
+  c.walk = clamp(c.walk + (moving ? 1 : -1) * dt * 6, 0, 1);
+  c.wOrg = clamp(c.wOrg + (arrived && c.act === 'organize' ? 1 : -1) * dt * 3, 0, 1);
+  c.wExe = clamp(c.wExe + (arrived && c.act === 'execute' ? 1 : -1) * dt * 3, 0, 1);
+  c.sit = clamp(c.sit + (arrived ? c.sitT : -1) * dt * 3, 0, 1);
+  const sw = Math.sin(t * 11) * c.walk, br = Math.sin(t * 1.8);
+  p.y = Math.abs(sw) * .05 + c.sit * .25 + c.wOrg * .025 * Math.max(0, Math.sin(t * 2.6));
+  c.body.rotation.x = .1 * c.wExe; c.body.scale.set(1 + .012 * br, 1 - .012 * br, 1 + .012 * br);   // 呼吸
+  const idleL = .12 * Math.sin(t * 1.3) * (1 - c.sit) - .5 * c.sit + sw * .6, idleR = -.12 * Math.sin(t * 1.3) * (1 - c.sit) - .5 * c.sit - sw * .6;
+  c.armL.rotation.x = lerp(lerp(idleL, -2.25 - .22 * Math.sin(t * 2.6), c.wOrg), -1.1 + .25 * Math.sin(t * 13), c.wExe);   // 整理：抬手够书架；执行：双手交替敲
+  c.armR.rotation.x = lerp(lerp(idleR, .15 * Math.sin(t * 2.6), c.wOrg), -1.1 - .25 * Math.sin(t * 13), c.wExe);
+  const blink = (t % 4.3) < .12 ? .12 : 1; c.eyeL.scale.y = c.eyeR.scale.y = blink;
+  c.footL.rotation.x = c.footR.rotation.x = c.sit * .3 * Math.sin(t * 2);
+  flash = Math.max(0, flash - dt * 1.2);
+  tipMat.color.copy(RC[RI.acc]).lerp(WHITEC, clamp(.3 + .2 * Math.sin(t * 3) + flash, 0, 1)); c.tip.scale.setScalar(1 + .1 * Math.sin(t * 3) + flash * .9);
+  const sh = byAsset('bookshelf'), u = (t % 2.4) / .9; c.spark.visible = false;
+  if (sh && c.wOrg > .9 && u < 1) {   // 整理：一粒光从芽尖飞向正在整理的那一层
+    const T = _v.set(0, [.12, .66, 1.2][(sh.o.state.focus_tier || 2) - 1] + .12, .2).applyMatrix4(sh.g.matrixWorld);
+    c.tip.getWorldPosition(_w); c.spark.position.lerpVectors(_w, T, smooth(u)); c.spark.position.y += Math.sin(Math.PI * u) * .22; c.spark.visible = true;
+  }
+  const pf = byAsset('pouf'); if (pf) { c.squash = lerp(c.squash, c.sit, Math.min(1, dt * 6)); pf.g.children[0].scale.set(1 + .08 * c.squash, 1 - .2 * c.squash, 1 + .08 * c.squash); }   // 坐下时坐墩被压扁
+}
+function syncLamps(n) {
+  const set = (L, it, on, max) => { if (!it) { L.intensity = 0; return; } L.position.copy(_v.set(...it.g.userData.light).applyMatrix4(it.g.matrixWorld)); L.intensity = on ? lerp(max * .15, max, n) : 0; };
+  const lamp = byAsset('desk_lamp'), moon = byAsset('moon_lamp');
+  set(lampL, lamp, lamp && lamp.o.state.power === 'on', 1.1); set(moonL, moon, moon && moon.o.state.power === 'on', .55 * (moon ? moon.o.state.glow : .6));
+}
+
+/* ---- 配色与 UI ---- */
+function setPalette(p) {
+  RCt = rolesOf(p); palT = 0; lightT.kelvin = p.light.kelvin; lightT.window = p.light.window;
+  const bg = `radial-gradient(120% 90% at 50% 38%,#fff 0%,${p.wall} 55%,${mixHex(p.wall, p.main, .35)} 100%)`;
+  $('bg1').style.background = $('bg2').style.background || bg; $('bg2').style.background = bg;
+  $('bg2').style.opacity = 0; void $('bg2').offsetWidth; $('bg2').style.opacity = 1;
+  const st = document.documentElement.style; st.setProperty('--main', p.main); st.setProperty('--acc', p.accent); st.setProperty('--wall', p.wall);
+}
+function showStatus(sb) {
+  const m = $('stMem'); m.textContent = '';
+  if (!sb.remembered.length) m.textContent = '这次没有新记的事';
+  for (const x of sb.remembered) { const s = document.createElement('span'); s.className = 'chip'; s.textContent = x; m.appendChild(s); }
+  $('stTask').textContent = sb.task ? `${sb.task.title} · ${Math.round(sb.task.progress * 100)}%` : '暂无进行中的任务';
+  $('stBar').style.width = (sb.task ? sb.task.progress * 100 : 0) + '%';
+}
+function showReport(rep) {
+  const h = $('repHead'), l = $('repList'); l.textContent = '';
+  h.textContent = rep.length ? `校验降级 ${rep.length} 条 ▾` : '校验通过 · 0 条降级'; h.className = rep.length ? 'warn' : '';
+  for (const r of rep) { const d = document.createElement('div'); d.textContent = `${r.code} · ${r.msg}`; l.appendChild(d); }
+  l.style.display = rep.length ? 'block' : 'none'; h.onclick = () => { l.style.display = l.style.display === 'none' ? 'block' : 'none'; };
+}
+function showBubble(text, ttl) { $('bubble').textContent = text; $('bubble').style.opacity = 1; bubbleEnd = time + ttl; }
+function toast(text) { $('toast').textContent = text; $('toast').style.opacity = 1; toastEnd = time + 2.4; }
+const KIND = { profile: '长期画像', recent: '近期动态', person: '人物', goal: '目标' };
+const NAME = { desk: '书桌', bookshelf: '书架', bed: '床', rug: '地毯', storage_box: '收纳箱', pouf: '坐墩', photo_frame: '相框', progress_board: '进度板', note: '纸条', book: '书', desk_lamp: '台灯', plant: '盆栽', laptop: '笔记本电脑', paper_stack: '资料堆', moon_lamp: '小夜灯' };
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function inspect(x, y) {   // 物件即记忆入口：点一下看它绑定的记忆
+  ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects([...inst.values()].filter(it => !it.dying).map(it => it.g), true)[0]; if (!hit) return;
+  const it = inst.get(hit.object.userData.id); if (!it) return;
+  const o = it.o; toast(o.asset === 'storage_box' ? `收纳箱 · ${o.state.count} 条记忆待整理` : o.memory ? `记忆入口 · ${o.memory.label || o.memory.id}（${KIND[o.memory.kind]}）` : `${NAME[o.asset]}（未绑定记忆）`);
+  it.anim = { kind: 'pop', t: 0, dur: .45 };
+}
+
+/* ---- 场景切换 / diff / 异常演示 ---- */
+const MEM = new Set(); for (const o of [...Y.PROFILE, ...Y.FIXED, ...Y.SCENES.flatMap(s => s.objects), ...Y.DIFFS.flatMap(d => d.ops.filter(x => x.object).map(x => x.object))]) if (o.memory) MEM.add(o.memory.id);
+let cur = -1, diffOn = false, curScene = null;
+function commit(raw) {
+  const { scene: sc, report } = Y.validateScene(raw, MEM);
+  if (!sc) { toast('校验失败：保留上一场景'); showReport(report); return false; }
+  curScene = sc; applyScene(sc); showReport(report); return true;
+}
+function loadScene(i) {
+  cur = i; diffOn = false; $('btnDiff').textContent = '微调 diff';
+  document.querySelectorAll('[data-scene]').forEach(b => b.classList.toggle('on', +b.dataset.scene === i));
+  commit(Y.compose(Y.SCENES[i], Y.PROFILE, Y.FIXED));
+}
+document.querySelectorAll('[data-scene]').forEach(b => b.onclick = () => loadScene(+b.dataset.scene));
+$('btnNight').onclick = () => { nightT = nightT ? 0 : 1; };
+$('btnDiff').onclick = () => {
+  if (cur < 0) return;
+  if (diffOn) return loadScene(cur);
+  const r = Y.applyDiff(curScene, Y.DIFFS[cur]);
+  if (r.error) return toast('diff 被拒绝：' + r.error);
+  if (commit(r.scene)) { diffOn = true; $('btnDiff').textContent = '还原场景'; toast(`已应用 diff · revision ${r.scene.revision}`); }
+};
+$('btnBad').onclick = () => { document.querySelectorAll('[data-scene]').forEach(b => b.classList.remove('on')); commit(Y.compose(Y.BAD, Y.PROFILE, Y.FIXED)); };
+let drag = null;
+const cv = $('c');
+cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy); cam.yaw = clamp(cam.yaw - dx * .006, -.95, .95); cam.pitch = clamp(cam.pitch + dy * .004, .2, .9); placeCamera(); });
+cv.addEventListener('pointerup', (e) => { if (drag && drag.moved < 8) inspect(e.clientX, e.clientY); drag = null; });
+cv.addEventListener('pointercancel', () => { drag = null; });
+
+/* ---- 主循环 + 自适应画质 ---- */
+let last = performance.now(), fpsT = 0, fpsN = 0, low = 0;
+function setQuality(q) { quality = q; renderer.setPixelRatio(prOf(q)); onResize(); if (q === 3) key.castShadow = false; }
+function governor(dt) {
+  fpsT += dt; fpsN++; if (fpsT < 1) return;
+  const fps = fpsN / fpsT, r = renderer.info.render; fpsT = 0; fpsN = 0;
+  $('fps').textContent = `${fps.toFixed(0)} fps · 画质档 ${quality} · ${(r.triangles / 1000).toFixed(1)}k 三角面 · ${r.calls} 次绘制`;
+  if (QLOCK !== null || fps > 40) { low = 0; return; }
+  if (++low >= 3 && quality < 3) { low = 0; setQuality(quality + 1); }   // 连续 3 秒低于 40fps：降一档（只降不升，避免来回抖动）
+}
+function tick(dt) {   // 推进一帧模拟（不含渲染）；dt 上限 0.05 秒，帧率低于 20fps 时动画变慢而不是跳帧
+  time += dt;
+  if (palT < 1) { palT = Math.min(1, palT + dt / .8); const k = smooth(palT); RC.forEach((c, i) => c.lerp(RCt[i], k)); light.kelvin = lerp(light.kelvin, lightT.kelvin, k); light.window = lerp(light.window, lightT.window, k); for (const m of clayMeshes) paint(m); applyLight(night); }
+  if (night !== nightT) { night = Math.abs(nightT - night) < dt / 1.1 ? nightT : night + Math.sign(nightT - night) * dt / 1.1; applyLight(night); }
+  bump *= Math.exp(-dt * 7); const w = bump * Math.sin(time * 24); world.scale.set(1 + .015 * w, 1 - .03 * w, 1 + .015 * w);   // 重组时房间轻轻一颤
+  syncLamps(night); updateInst(dt); updateCompanion(dt, time);
+  if (time > bubbleEnd) $('bubble').style.opacity = 0;
+  if (time > toastEnd) $('toast').style.opacity = 0;
+  const b = $('bubble'); if (b.style.opacity !== '0') { comp.tip.getWorldPosition(_v).project(camera); b.style.transform = `translate(${((_v.x * .5 + .5) * innerWidth).toFixed(1)}px,${((-_v.y * .5 + .5) * innerHeight - 14).toFixed(1)}px) translate(-50%,-100%)`; }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = (now - last) / 1000; last = now;
+  tick(Math.min(.05, raw)); renderer.render(scene, camera); governor(raw);   // 帧率统计用真实帧时间
+}
+onResize(); applyLight(0); loadScene(0);
+window.YIYU_DEBUG = { inst, renderer, scene, camera, comp, world, loadScene, commit, setQuality, tick, Y };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
