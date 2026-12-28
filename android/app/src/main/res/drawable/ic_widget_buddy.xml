@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小组件里的伙伴头像：薄荷圆角方块 + 白色脑袋 + 墨色眼睛 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#8CCBB4"
+        android:pathData="M10,0 h20 a10,10 0 0 1 10,10 v20 a10,10 0 0 1 -10,10 h-20 a10,10 0 0 1 -10,-10 v-20 a10,10 0 0 1 10,-10 z" />
+    <path
+        android:fillColor="#FFFDF8"
+        android:pathData="M20,22 m-11,0 a11,10.5 0 1,0 22,0 a11,10.5 0 1,0 -22,0" />
+    <path
+        android:fillColor="#262D39"
+        android:pathData="M15.5,20.5 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+    <path
+        android:fillColor="#262D39"
+        android:pathData="M24.5,20.5 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+</vector>

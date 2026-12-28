@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 无标题栏；窗口底色 / 状态栏 / 导航栏与原型学习场景的暖纸底一致 -->
+    <style name="Theme.Yiyu" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/room_bg</item>
+        <item name="android:statusBarColor">@color/room_bg</item>
+        <item name="android:navigationBarColor">@color/room_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">@color/ink</item>
+    </style>
+</resources>

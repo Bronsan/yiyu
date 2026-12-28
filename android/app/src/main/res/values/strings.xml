@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">忆隅</string>
+    <string name="widget_small_label">忆隅 · 状态（2×2）</string>
+    <string name="widget_medium_label">忆隅 · 今日待办（4×2）</string>
+    <string name="widget_large_label">忆隅 · 今日小隅（4×4）</string>
+    <string name="widget_small_desc">伙伴现在在做什么、房间有几件</string>
+    <string name="widget_medium_desc">今日待办：可直接确认 / 稍后 / 继续</string>
+    <string name="widget_large_desc">今日小隅摘要：待办、记忆、伙伴、偏好</string>
+    <string name="widget_preview">预览</string>
+</resources>

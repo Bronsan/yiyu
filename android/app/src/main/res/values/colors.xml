@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与原型「学习 / 记忆」场景同一套色：暖纸底 + 薄荷主色 + 墨色 -->
+    <color name="room_bg">#F1EDE5</color>
+    <color name="ink">#262D39</color>
+    <color name="mute">#7B8493</color>
+    <color name="paper">#FFFDF8</color>
+    <color name="main">#8CCBB4</color>
+    <color name="accent">#3F7F6B</color>
+    <color name="soft">#EFEBE3</color>
+    <color name="ic_launcher_background">#8CCBB4</color>
+</resources>

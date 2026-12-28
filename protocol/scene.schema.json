@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yiyu.example/schema/scene-v1.json",
+  "title": "忆隅 场景描述协议 v1：模型输出（话题层）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol", "scene_id", "revision", "topic", "palette", "objects", "companion", "status_bar"],
+  "properties": {
+    "protocol": { "const": "yiyu.scene/1" },
+    "scene_id": { "type": "string", "pattern": "^scn_[a-z0-9_]{1,27}$" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "topic": { "$ref": "#/$defs/topic" },
+    "palette": { "$ref": "#/$defs/palette" },
+    "objects": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/object" } },
+    "overrides": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/override" } },
+    "companion": { "$ref": "#/$defs/companion" },
+    "status_bar": { "$ref": "#/$defs/status_bar" }
+  },
+  "$defs": {
+    "hex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "tid": { "type": "string", "pattern": "^t_[a-z0-9_]{1,22}$" },
+    "topic": { "type": "object", "additionalProperties": false, "required": ["id", "title", "summary"], "properties": { "id": { "type": "string", "maxLength": 24 }, "title": { "type": "string", "maxLength": 12 }, "summary": { "type": "string", "maxLength": 40 } } },
+    "palette": { "type": "object", "additionalProperties": false, "required": ["id", "main", "secondary", "accent", "wall", "floor", "light"], "properties": { "id": { "type": "string", "maxLength": 24 }, "main": { "$ref": "#/$defs/hex" }, "secondary": { "$ref": "#/$defs/hex" }, "accent": { "$ref": "#/$defs/hex" }, "wall": { "$ref": "#/$defs/hex" }, "floor": { "$ref": "#/$defs/hex" }, "light": { "type": "object", "additionalProperties": false, "required": ["mode", "kelvin", "window"], "properties": { "mode": { "enum": ["day", "night"] }, "kelvin": { "type": "integer", "minimum": 1800, "maximum": 9000 }, "window": { "type": "number", "minimum": 0, "maximum": 1 } } } } },
+    "memory": { "type": "object", "additionalProperties": false, "required": ["id", "kind", "label"], "properties": { "id": { "type": "string", "maxLength": 24 }, "kind": { "enum": ["recent", "person", "goal"] }, "label": { "type": "string", "maxLength": 14 } } },
+    "object": {
+      "type": "object", "additionalProperties": false, "required": ["id", "asset", "slot"],
+      "properties": {
+        "id": { "$ref": "#/$defs/tid" },
+        "asset": { "enum": ["note", "photo_frame", "progress_board", "laptop", "paper_stack"] },
+        "slot": { "enum": ["surface.desk.back_left", "surface.desk.back_center", "surface.desk.back_right", "surface.desk.front_left", "surface.desk.front_center", "surface.desk.front_right", "wall.back.frames", "wall.left.board"] },
+        "tint": { "enum": ["main", "sec", "acc", "light"] },
+        "state": { "type": "object" },
+        "priority": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "memory": { "oneOf": [{ "$ref": "#/$defs/memory" }, { "type": "null" }] }
+      },
+      "allOf": [
+        { "if": { "properties": { "asset": { "const": "note" } } }, "then": { "properties": { "slot": { "enum": ["surface.desk.front_left", "surface.desk.front_center", "surface.desk.front_right"] }, "state": { "additionalProperties": false, "properties": { "age": { "enum": ["fresh", "aged"] } } } } } },
+        { "if": { "properties": { "asset": { "const": "photo_frame" } } }, "then": { "properties": { "slot": { "const": "wall.back.frames" }, "state": { "additionalProperties": false, "properties": { "photo": { "type": "string", "maxLength": 24 }, "tilt": { "type": "number", "minimum": -8, "maximum": 8 } } } } } },
+        { "if": { "properties": { "asset": { "const": "progress_board" } } }, "then": { "properties": { "slot": { "const": "wall.left.board" }, "state": { "additionalProperties": false, "properties": { "progress": { "type": "number", "minimum": 0, "maximum": 1 }, "steps": { "type": "integer", "minimum": 1, "maximum": 6 } } } } } },
+        { "if": { "properties": { "asset": { "const": "laptop" } } }, "then": { "properties": { "slot": { "enum": ["surface.desk.back_left", "surface.desk.back_center", "surface.desk.back_right"] }, "state": { "additionalProperties": false, "properties": { "screen": { "enum": ["on", "off"] }, "app": { "enum": ["task", "idle"] } } } } } },
+        { "if": { "properties": { "asset": { "const": "paper_stack" } } }, "then": { "properties": { "slot": { "enum": ["surface.desk.back_left", "surface.desk.back_center", "surface.desk.back_right"] }, "state": { "additionalProperties": false, "properties": { "height": { "type": "integer", "minimum": 1, "maximum": 5 } } } } } }
+      ]
+    },
+    "override": { "type": "object", "additionalProperties": false, "required": ["id", "state"], "properties": { "id": { "type": "string", "pattern": "^p_[a-z0-9_]{1,22}$" }, "state": { "type": "object" } } },
+    "companion": { "type": "object", "additionalProperties": false, "required": ["anchor", "action"], "properties": { "anchor": { "enum": ["at_window", "at_shelf", "at_desk", "at_board", "at_center"] }, "action": { "enum": ["idle", "organize", "execute"] }, "bubble": { "oneOf": [{ "type": "object", "additionalProperties": false, "required": ["text", "ttl"], "properties": { "text": { "type": "string", "maxLength": 16 }, "ttl": { "type": "integer", "minimum": 2, "maximum": 10 } } }, { "type": "null" }] } } },
+    "status_bar": { "type": "object", "additionalProperties": false, "required": ["remembered", "task"], "properties": { "remembered": { "type": "array", "maxItems": 3, "items": { "type": "string", "maxLength": 14 } }, "task": { "oneOf": [{ "type": "object", "additionalProperties": false, "required": ["title", "progress"], "properties": { "title": { "type": "string", "maxLength": 12 }, "progress": { "type": "number", "minimum": 0, "maximum": 1 } } }, { "type": "null" }] } } }
+  }
+}
